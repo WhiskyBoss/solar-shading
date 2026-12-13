@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>太陽能板方位與遮陰 Solar Shading｜太陽位置・最佳傾角・排間遮陰</title>
+<style>
+:root{--bg:#171106;--panel:#251b0d;--panel2:#352712;--ink:#fdf3e0;--mut:#cdb894;--acc:#ffb52e;--acc2:#4cc3ff;--good:#7ed491;--bad:#ff8a7a;--line:#4a3818}
+*{box-sizing:border-box}html,body{margin:0;padding:0}
+body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"PingFang TC","Microsoft JhengHei",sans-serif;line-height:1.55}
+header{padding:20px 16px 6px;max-width:1180px;margin:0 auto}
+h1{font-size:clamp(22px,4.5vw,34px);margin:0 0 4px}
+.sub{color:var(--mut);margin:0 0 6px;font-size:15px}
+main{max-width:1180px;margin:0 auto;padding:10px 16px 24px;display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:920px){main{grid-template-columns:minmax(0,1fr) 330px}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px}
+canvas{display:block;width:100%;height:auto;border-radius:10px;background:#1d1508}
+.chart{aspect-ratio:16/8.2;margin-top:8px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:13px;color:var(--mut);margin-top:8px}
+.legend i{display:inline-block;width:14px;height:3px;vertical-align:middle;margin-right:5px;border-radius:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:10px 0 2px}
+button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:9px;padding:9px 13px;font-size:14.5px;cursor:pointer;min-height:42px}
+button:hover{border-color:var(--acc)}
+button[aria-pressed="true"]{background:var(--acc);color:#3a2403;border-color:var(--acc);font-weight:700}
+label.ctl{display:block;font-size:14px;color:var(--mut);margin:12px 0 2px}
+label.ctl b{color:var(--ink);float:right;font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--acc);height:32px}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.stat{background:var(--panel2);border-radius:10px;padding:8px 10px}
+.stat .k{font-size:12px;color:var(--mut)}.stat .v{font-size:18px;font-weight:700;font-variant-numeric:tabular-nums}
+.stat .u{font-size:12px;color:var(--mut);font-weight:400}
+#status{font-size:15px;min-height:24px;color:var(--good);font-weight:600}
+.note{font-size:13.5px;color:var(--mut)}
+h2{font-size:17px;margin:4px 0 8px}
+h2 .en{color:var(--mut);font-size:13px;font-weight:400}
+table{width:100%;border-collapse:collapse;font-size:13.5px;font-variant-numeric:tabular-nums}
+th,td{padding:5px 6px;border-bottom:1px solid var(--line);text-align:right}
+th:first-child,td:first-child{text-align:left}
+th{color:var(--mut);font-weight:600}
+footer{max-width:1180px;margin:0 auto;padding:0 16px 34px;color:var(--mut);font-size:13px}
+</style>
+</head>
+<body>
+<header>
+<h1>☀️ 太陽能板方位與遮陰</h1>
+<p class="sub">依緯度、日期與時刻算太陽位置（赤緯、時角、高度角／方位角），評估面板傾角與朝向的輻照量，找出最佳傾角，並估算排間遮陰與建築物陰影的損失。含台灣城市預設。</p>
+</header>
+<main>
+<div>
+<section class="card">
+<h2>太陽路徑 <span class="en">sun path: altitude vs azimuth</span></h2>
+<canvas id="cvSun" class="chart" width="880" height="450"></canvas>
+<div class="legend">
+<span><i style="background:#ffb52e"></i>所選日期</span>
+<span><i style="background:#ff8a7a"></i>夏至</span>
+<span><i style="background:#7ed491"></i>春分／秋分</span>
+<span><i style="background:#4cc3ff"></i>冬至</span>
+<span>● 所選時刻的太陽</span>
+</div>
+<p class="note">方位角以正北為 0°、順時針計（東 90°、南 180°、西 270°）。台灣緯度約 22–25°N：夏至正午太陽幾乎在頭頂（甚至略偏北），冬至正午高度角只有約 42°——這正是冬夏最佳傾角差很多的原因。</p>
+<div class="stats">
+<div class="stat"><div class="k">太陽赤緯 Declination δ</div><div class="v" id="stDecl">–</div></div>
+<div class="stat"><div class="k">均時差 Equation of time</div><div class="v" id="stEot">–</div></div>
+<div class="stat"><div class="k">日出 – 日落（當地時鐘）</div><div class="v" id="stSunTimes">–</div></div>
+<div class="stat"><div class="k">晝長 Day length</div><div class="v" id="stDayLen">–</div></div>
+<div class="stat"><div class="k">所選時刻太陽高度角</div><div class="v" id="stAlt">–</div></div>
+<div class="stat"><div class="k">所選時刻太陽方位角</div><div class="v" id="stAz">–</div></div>
+</div>
+</section>
+
+<section class="card" style="margin-top:14px">
+<h2>面板輻照量（晴空模型） <span class="en">plane-of-array irradiance, clear sky</span></h2>
+<canvas id="cvIrr" class="chart" width="880" height="450"></canvas>
+<div class="legend">
+<span><i style="background:#ffb52e"></i>目前傾角／朝向（含遮陰）</span>
+<span><i style="background:#4cc3ff"></i>水平面 GHI</span>
+<span><i style="background:#7ed491"></i>當日最佳傾角（朝南）</span>
+</div>
+<p class="note">晴空輻照採 Meinel 直射模型 DNI=I₀·0.7<sup>AM<sup>0.678</sup></sup>（AM 為 Kasten–Young 大氣質量），散射以等向性模型分配到傾斜面，另加地面反射（反照率 0.2）。這是「萬里無雲」的上限估計，台灣實際發電還要乘上雲量與系統損失——請用 PR（性能比）滑桿粗略修正。</p>
+<div class="stats">
+<div class="stat"><div class="k">當日面板輻射量</div><div class="v" id="stDailyIrr">–</div></div>
+<div class="stat"><div class="k">當日發電量估計</div><div class="v" id="stDailyKwh">–</div></div>
+<div class="stat"><div class="k">全年輻射量（晴空）</div><div class="v" id="stAnnualIrr">–</div></div>
+<div class="stat"><div class="k">全年發電量估計</div><div class="v" id="stAnnualKwh">–</div></div>
+<div class="stat"><div class="k">當日最佳傾角（朝南）</div><div class="v" id="stOptDay">–</div></div>
+<div class="stat"><div class="k">全年最佳傾角（朝南）</div><div class="v" id="stOptYear">–</div></div>
+<div class="stat"><div class="k">遮陰損失（當日）</div><div class="v" id="stShadeLoss">–</div></div>
+<div class="stat"><div class="k">冬至正午不遮陰最小排距</div><div class="v" id="stMinPitch">–</div></div>
+</div>
+<p id="status"></p>
+</section>
+
+<section class="card" style="margin-top:14px">
+<h2>逐月最佳傾角與發電量 <span class="en">monthly optimum tilt &amp; energy</span></h2>
+<table id="monthTable">
+<thead><tr><th>月份</th><th>代表日赤緯 δ (°)</th><th>最佳傾角 (°)</th><th>最佳傾角日輻射 (kWh/m²)</th><th>目前設定日輻射 (kWh/m²)</th></tr></thead>
+<tbody></tbody>
+</table>
+<p class="note">每月以 Klein 代表日計算。若能每季調整傾角，夏季放平、冬季立陡可多收幾 %；固定式安裝則取全年最佳（台灣約等於緯度附近，略小）。</p>
+</section>
+</div>
+
+<aside class="card">
+<h2>台灣城市預設</h2>
+<div class="row" id="cityRow">
+<button data-city="taipei">台北</button>
+<button data-city="taichung">台中</button>
+<button data-city="tainan">台南</button>
+<button data-city="kaohsiung">高雄</button>
+<button data-city="hualien">花蓮</button>
+<button data-city="penghu">澎湖</button>
+</div>
+
+<h2 style="margin-top:16px">地點與時間</h2>
+<label class="ctl">緯度 Latitude <b id="vLat"></b></label>
+<input type="range" id="rngLat" min="-60" max="65" step="0.01" value="25.03">
+<label class="ctl">經度 Longitude <b id="vLon"></b></label>
+<input type="range" id="rngLon" min="115" max="125" step="0.01" value="121.56">
+<label class="ctl">日期 <b id="vDate"></b></label>
+<input type="range" id="rngDay" min="1" max="365" step="1" value="172">
+<label class="ctl">時刻（當地時鐘） <b id="vTime"></b></label>
+<input type="range" id="rngTime" min="4" max="20" step="0.25" value="12">
+<p class="note">時鐘時間會先換算為真太陽時：太陽時 = 時鐘 + 均時差 + 4 分鐘×（經度 − 120°）。台北經度 121.56°E，太陽正午比時鐘正午早約 6 分鐘（再加均時差）。</p>
+
+<h2 style="margin-top:16px">面板設定</h2>
+<label class="ctl">傾角 Tilt（0=水平） <b id="vTilt"></b></label>
+<input type="range" id="rngTilt" min="0" max="60" step="0.5" value="23">
+<label class="ctl">朝向 Azimuth（180=正南） <b id="vPanelAz"></b></label>
+<input type="range" id="rngPanelAz" min="0" max="360" step="1" value="180">
+<label class="ctl">裝置容量 <b id="vKwp"></b></label>
+<input type="range" id="rngKwp" min="0.5" max="100" step="0.5" value="5">
+<label class="ctl">性能比 PR（含雲量粗估） <b id="vPr"></b></label>
+<input type="range" id="rngPr" min="0.4" max="0.95" step="0.01" value="0.78">
+
+<h2 style="margin-top:16px">排間遮陰 Row shading</h2>
+<label class="ctl">面板斜長 L <b id="vRowLen"></b></label>
+<input type="range" id="rngRowLen" min="0.5" max="6" step="0.1" value="2">
+<label class="ctl">排距 Pitch（前緣至前緣） <b id="vPitch"></b></label>
+<input type="range" id="rngPitch" min="0.8" max="12" step="0.1" value="4">
+
+<h2 style="margin-top:16px">建築物遮陰 Obstacle</h2>
+<label class="ctl">障礙物高度 H <b id="vObsH"></b></label>
+<input type="range" id="rngObsH" min="0" max="60" step="1" value="0">
+<label class="ctl">障礙物距離 D <b id="vObsD"></b></label>
+<input type="range" id="rngObsD" min="2" max="100" step="1" value="20">
+<label class="ctl">障礙物方位（自面板看） <b id="vObsAz"></b></label>
+<input type="range" id="rngObsAz" min="0" max="360" step="1" value="180">
+<label class="ctl">障礙物角寬度 <b id="vObsW"></b></label>
+<input type="range" id="rngObsW" min="5" max="180" step="1" value="60">
+<p class="note">高度設 0 即關閉建築物遮陰。遮陰只扣直射分量；實際模組串聯與旁路二極體使電氣損失非線性，局部遮陰的損失常大於面積比例。</p>
+</aside>
+</main>
+<footer>
+<p><strong>免責聲明：</strong>本頁為教育用途的簡化模擬，<strong>不可用於真實太陽光電系統設計、發電量保證或投資評估</strong>。簡化包括：太陽位置採 Cooper 赤緯與近似均時差（誤差可達約 1°／數分鐘）；輻照為晴空模型，未使用氣象站或衛星實測資料，台灣梅雨、颱風與午後雷陣雨的影響僅以 PR 粗略代表；散射採等向性模型；遮陰以幾何投影估算，未模擬模組串聯電氣特性、反射與地形。真實設計應使用 PVsyst 等工具與在地氣象資料（TMY），並依相關法規與台電併網規範辦理。</p>
+</footer>
+<script>
+"use strict";
+/* ================= core model ================= */
+const DEG=Math.PI/180, RAD=180/Math.PI;
+const clamp=(x,a,b)=>Math.min(b,Math.max(a,x));
+
+const CITIES={
+  taipei:   {name:"台北",lat:25.03,lon:121.56},
+  taichung: {name:"台中",lat:24.14,lon:120.68},
+  tainan:   {name:"台南",lat:22.99,lon:120.21},
+  kaohsiung:{name:"高雄",lat:22.62,lon:120.31},
+  hualien:  {name:"花蓮",lat:23.97,lon:121.60},
+  penghu:   {name:"澎湖",lat:23.57,lon:119.58}
+};
+/* Klein representative day of each month (day-of-year) */
+const REP_DAYS=[17,47,75,105,135,162,198,228,258,288,318,344];
+const MONTH_DAYS=[31,28,31,30,31,30,31,31,30,31,30,31];
+
+/* Cooper declination, degrees */
+function declination(dayOfYear){
+  return 23.45*Math.sin(360*(284+dayOfYear)/365*DEG);
+}
+/* equation of time, minutes (apparent - mean) */
+function equationOfTime(dayOfYear){
+  const B=360/365*(dayOfYear-81)*DEG;
+  return 9.87*Math.sin(2*B)-7.53*Math.cos(B)-1.5*Math.sin(B);
+}
+/* clock time (h, UTC+8 meridian 120E) -> apparent solar time (h) */
+function clockToSolar(clockH,lon,dayOfYear){
+  return clockH+(equationOfTime(dayOfYear)+4*(lon-120))/60;
+}
+function solarToClock(solarH,lon,dayOfYear){
+  return solarH-(equationOfTime(dayOfYear)+4*(lon-120))/60;
+}
+/* solar position; solarTimeH in apparent solar time.
+   returns altitude/azimuth in degrees, azimuth from north clockwise */
+function solarPosition(lat,dayOfYear,solarTimeH){
+  const phi=lat*DEG, delta=declination(dayOfYear)*DEG;
+  const hourAngle=15*(solarTimeH-12);
+  const w=hourAngle*DEG;
+  const sinAlt=clamp(Math.sin(phi)*Math.sin(delta)+
+                     Math.cos(phi)*Math.cos(delta)*Math.cos(w),-1,1);
+  const altitude=Math.asin(sinAlt)*RAD;
+  let azimuth=Math.atan2(Math.sin(w),
+      Math.cos(w)*Math.sin(phi)-Math.tan(delta)*Math.cos(phi))*RAD+180;
+  azimuth=((azimuth%360)+360)%360;
+  return {altitude,azimuth,hourAngle,declination:delta*RAD};
+}
+/* sunrise/sunset in apparent solar time; null fields in polar day/night */
+function sunriseSunset(lat,dayOfYear){
+  const phi=lat*DEG, delta=declination(dayOfYear)*DEG;
+  const cosW=clamp(-Math.tan(phi)*Math.tan(delta),-1,1);
+  const w0=Math.acos(cosW)*RAD;          /* half day arc, degrees */
+  return {sunrise:12-w0/15,sunset:12+w0/15,dayLength:2*w0/15,
+          polarDay:cosW<=-1,polarNight:cosW>=1};
+}
+/* Kasten-Young relative air mass */
+function airMass(altitudeDeg){
+  if(altitudeDeg<=-1) return Infinity;
+  const z=90-altitudeDeg;
+  return 1/(Math.cos(z*DEG)+0.50572*Math.pow(96.07995-z,-1.6364));
+}
+/* extraterrestrial normal irradiance, W/m^2 */
+function extraterrestrial(dayOfYear){
+  return 1367*(1+0.033*Math.cos(360*dayOfYear/365*DEG));
+}
+/* clear-sky beam/diffuse (Meinel DNI; diffuse = 12% of beam-horizontal) */
+function clearSky(dayOfYear,altitudeDeg){
+  if(altitudeDeg<=0) return {dni:0,dhi:0,ghi:0,am:Infinity};
+  const am=airMass(altitudeDeg);
+  const dni=extraterrestrial(dayOfYear)*Math.pow(0.7,Math.pow(am,0.678));
+  const dhi=0.12*dni*Math.sin(altitudeDeg*DEG);
+  const ghi=dni*Math.sin(altitudeDeg*DEG)+dhi;
+  return {dni,dhi,ghi,am};
+}
+/* cosine of incidence angle on tilted plane */
+function cosIncidence(altitude,azimuth,tilt,panelAzimuth){
+  const a=altitude*DEG,b=tilt*DEG,d=(azimuth-panelAzimuth)*DEG;
+  return Math.sin(a)*Math.cos(b)+Math.cos(a)*Math.sin(b)*Math.cos(d);
+}
+/* row-to-row shaded fraction of the next row (0..1), geometric.
+   panel slope length L, pitch P (front edge to front edge), tilt beta. */
+function rowShadingFraction(altitude,azimuth,tilt,panelAzimuth,L,P){
+  if(altitude<=0||tilt<=0) return 0;
+  const dAz=(azimuth-panelAzimuth)*DEG;
+  if(Math.cos(dAz)<=0) return 0;         /* sun behind the array */
+  const tanProfile=Math.tan(altitude*DEG)/Math.cos(dAz);
+  const b=tilt*DEG;
+  const s=(L*Math.sin(b)-tanProfile*(P-L*Math.cos(b)))/
+          (Math.sin(b)+tanProfile*Math.cos(b));
+  return clamp(s/L,0,1);
+}
+/* minimum pitch so the next row is unshaded at this sun position */
+function minPitchNoShade(altitude,azimuth,tilt,panelAzimuth,L){
+  const dAz=(azimuth-panelAzimuth)*DEG;
+  if(altitude<=0||Math.cos(dAz)<=0) return Infinity;
+  const tanProfile=Math.tan(altitude*DEG)/Math.cos(dAz);
+  const b=tilt*DEG;
+  return L*Math.cos(b)+L*Math.sin(b)/tanProfile;
+}
+/* fraction of beam blocked by a building-like obstacle (0..1),
+   with a 3-degree penumbra softening on both edges */
+function obstacleShadingFraction(altitude,azimuth,obs){
+  if(!obs||obs.height<=0||altitude<=0) return 0;
+  const elevObs=Math.atan2(obs.height,obs.distance)*RAD;
+  let dAz=Math.abs(((azimuth-obs.azimuth+540)%360)-180);
+  const halfW=obs.width/2, soft=3;
+  const azFactor=clamp((halfW+soft-dAz)/(2*soft),0,1);
+  const altFactor=clamp((elevObs+soft-altitude)/(2*soft),0,1);
+  return azFactor*altFactor;
+}
+/* plane-of-array irradiance W/m^2 at a solar-time instant.
+   p: {lat,day,tilt,panelAzimuth,albedo,rowL,pitch,obstacle,shading} */
+function poaIrradiance(p,solarTimeH){
+  const sun=solarPosition(p.lat,p.day,solarTimeH);
+  const sky=clearSky(p.day,sun.altitude);
+  if(sun.altitude<=0) return {poa:0,beam:0,diffuse:0,ghi:0,sun,
+                              shadeRow:0,shadeObs:0,sky};
+  const ci=Math.max(0,cosIncidence(sun.altitude,sun.azimuth,
+                                   p.tilt,p.panelAzimuth));
+  let shadeRow=0,shadeObs=0;
+  if(p.shading){
+    shadeRow=rowShadingFraction(sun.altitude,sun.azimuth,p.tilt,
+                                p.panelAzimuth,p.rowL,p.pitch);
+    shadeObs=obstacleShadingFraction(sun.altitude,sun.azimuth,p.obstacle);
+  }
+  const beam=sky.dni*ci*(1-shadeRow)*(1-shadeObs);
+  const diffuse=sky.dhi*(1+Math.cos(p.tilt*DEG))/2;
+  const ground=(p.albedo==null?0.2:p.albedo)*sky.ghi*
+               (1-Math.cos(p.tilt*DEG))/2;
+  return {poa:beam+diffuse+ground,beam,diffuse:diffuse+ground,
+          ghi:sky.ghi,sun,shadeRow,shadeObs,sky};
+}
+/* daily POA irradiation kWh/m^2 (5-minute steps in solar time) */
+function dailyIrradiation(p){
+  const step=1/12; let sum=0,sumNoShade=0;
+  for(let t=0;t<24;t+=step){
+    sum+=poaIrradiance(p,t+step/2).poa;
+    if(p.shading) sumNoShade+=poaIrradiance(
+      Object.assign({},p,{shading:false}),t+step/2).poa;
+  }
+  const kwh=sum*step/1000;
+  return {kwhPerM2:kwh,
+          noShadeKwhPerM2:p.shading?sumNoShade*step/1000:kwh,
+          shadeLossFrac:p.shading&&sumNoShade>0?1-sum/sumNoShade:0};
+}
+/* annual POA irradiation via Klein representative days */
+function annualIrradiation(p){
+  let total=0;
+  for(let m=0;m<12;m++)
+    total+=dailyIrradiation(Object.assign({},p,{day:REP_DAYS[m]}))
+             .kwhPerM2*MONTH_DAYS[m];
+  return total;
+}
+/* scan tilt 0..60 for max daily (or annual) irradiation, azimuth fixed */
+function optimalTilt(p,annual){
+  let best={tilt:0,kwhPerM2:-1};
+  for(let tilt=0;tilt<=60;tilt+=1){
+    const q=Object.assign({},p,{tilt});
+    const v=annual?annualIrradiation(q):dailyIrradiation(q).kwhPerM2;
+    if(v>best.kwhPerM2) best={tilt,kwhPerM2:v};
+  }
+  return best;
+}
+/* scan azimuth 0..355 for max annual irradiation at fixed tilt */
+function optimalAzimuth(p){
+  let best={azimuth:180,kwhPerM2:-1};
+  for(let az=0;az<360;az+=5){
+    const v=annualIrradiation(Object.assign({},p,{panelAzimuth:az}));
+    if(v>best.kwhPerM2) best={azimuth:az,kwhPerM2:v};
+  }
+  return best;
+}
+function monthlyTable(p){
+  return REP_DAYS.map((day,m)=>{
+    const q=Object.assign({},p,{day});
+    const opt=optimalTilt(Object.assign({},q,{panelAzimuth:180,
+                                            shading:false}),false);
+    return {month:m+1,day,declination:declination(day),
+            optTilt:opt.tilt,optKwh:opt.kwhPerM2,
+            curKwh:dailyIrradiation(q).kwhPerM2};
+  });
+}
+
+/* ================= UI ================= */
+const state={city:"taipei",lat:25.03,lon:121.56,day:172,clockH:12,
+  tilt:23,panelAzimuth:180,kwp:5,pr:0.78,rowL:2,pitch:4,
+  obsH:0,obsD:20,obsAz:180,obsW:60};
+function params(){
+  return {lat:state.lat,day:state.day,tilt:state.tilt,
+    panelAzimuth:state.panelAzimuth,albedo:0.2,
+    rowL:state.rowL,pitch:state.pitch,shading:true,
+    obstacle:{height:state.obsH,distance:state.obsD,
+              azimuth:state.obsAz,width:state.obsW}};
+}
+const $=id=>document.getElementById(id);
+function ctxOf(id){
+  const cv=$(id); if(!cv||!cv.getContext) return null;
+  try{ return cv.getContext("2d"); }catch(e){ return null; }
+}
+function fmtClock(h){
+  h=((h%24)+24)%24;
+  const hh=Math.floor(h),mm=Math.round((h-hh)*60);
+  return String(hh).padStart(2,"0")+":"+String(mm%60).padStart(2,"0");
+}
+const MONTH_START=[0,31,59,90,120,151,181,212,243,273,304,334];
+function fmtDate(day){
+  let m=11; while(m>0&&MONTH_START[m]>=day) m--;
+  return (m+1)+" 月 "+(day-MONTH_START[m])+" 日";
+}
+/* caches for the expensive annual scans, keyed by latitude */
+const _cache={};
+function optYearCached(lat){
+  const key="y"+lat.toFixed(2);
+  if(!_cache[key]) _cache[key]=optimalTilt(
+    {lat,day:172,tilt:0,panelAzimuth:180,albedo:0.2,shading:false},true);
+  return _cache[key];
+}
+function monthlyOptCached(lat){
+  const key="m"+lat.toFixed(2);
+  if(!_cache[key]) _cache[key]=REP_DAYS.map(day=>{
+    const opt=optimalTilt({lat,day,tilt:0,panelAzimuth:180,
+                           albedo:0.2,shading:false},false);
+    return {declination:declination(day),optTilt:opt.tilt,optKwh:opt.kwhPerM2};
+  });
+  return _cache[key];
+}
+function axes(ctx,W,H,xMin,xMax,yMax,xLabel,yLabel){
+  const L=58,R=14,T=14,B=42,pw=W-L-R,ph=H-T-B;
+  ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="#4a3818";ctx.fillStyle="#cdb894";
+  ctx.font="13px system-ui,sans-serif";ctx.lineWidth=1;
+  for(let i=0;i<=4;i++){
+    const y=T+ph*i/4;
+    ctx.beginPath();ctx.moveTo(L,y);ctx.lineTo(L+pw,y);ctx.stroke();
+    ctx.textAlign="right";
+    ctx.fillText((yMax*(1-i/4)).toFixed(yMax<=2?1:0),L-6,y+4);
+    const x=L+pw*i/4,v=xMin+(xMax-xMin)*i/4;
+    ctx.textAlign="center";ctx.fillText(v.toFixed(0),x,T+ph+18);
+  }
+  ctx.textAlign="center";ctx.fillText(xLabel,L+pw/2,H-6);
+  ctx.save();ctx.translate(15,T+ph/2);ctx.rotate(-Math.PI/2);
+  ctx.fillText(yLabel,0,0);ctx.restore();
+  return {L,T,pw,ph,X:v=>L+pw*(v-xMin)/(xMax-xMin),
+          Y:v=>T+ph*(1-v/yMax)};
+}
+function line(ctx,pts,color,width,dash){
+  ctx.strokeStyle=color;ctx.lineWidth=width||2.5;
+  ctx.setLineDash(dash||[]);ctx.beginPath();
+  pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));
+  ctx.stroke();ctx.setLineDash([]);
+}
+function sunPathPts(lat,day,ax){
+  const pts=[];
+  for(let t=3;t<=21;t+=0.1){
+    const s=solarPosition(lat,day,t);
+    if(s.altitude>-2) pts.push([ax.X(s.azimuth),ax.Y(Math.max(0,s.altitude))]);
+  }
+  return pts;
+}
+function drawSun(solarH){
+  const ctx=ctxOf("cvSun"); if(!ctx) return;
+  const cv=$("cvSun");
+  const ax=axes(ctx,cv.width,cv.height,40,320,95,
+                "太陽方位角 (°，北0 東90 南180 西270)","高度角 (°)");
+  line(ctx,sunPathPts(state.lat,172,ax),"#ff8a7a",2,[6,5]);
+  line(ctx,sunPathPts(state.lat,80,ax),"#7ed491",2,[6,5]);
+  line(ctx,sunPathPts(state.lat,355,ax),"#4cc3ff",2,[6,5]);
+  line(ctx,sunPathPts(state.lat,state.day,ax),"#ffb52e",3);
+  ctx.font="13px system-ui,sans-serif";ctx.textAlign="center";
+  ctx.fillStyle="#ff8a7a";ctx.fillText("夏至",ax.X(180),ax.Y(92));
+  ctx.fillStyle="#4cc3ff";ctx.fillText("冬至",ax.X(180),ax.Y(38));
+  const s=solarPosition(state.lat,state.day,solarH);
+  if(s.altitude>0){
+    ctx.fillStyle="#ffffff";ctx.beginPath();
+    ctx.arc(ax.X(s.azimuth),ax.Y(s.altitude),7,0,2*Math.PI);ctx.fill();
+    ctx.strokeStyle="#ffb52e";ctx.lineWidth=3;ctx.stroke();
+  }
+}
+function drawIrr(p,optDayTilt){
+  const ctx=ctxOf("cvIrr"); if(!ctx) return;
+  const cv=$("cvIrr");
+  const series=(q,field)=>{
+    const pts=[];
+    for(let t=4;t<=20;t+=0.1){
+      const clock=solarToClock(t,state.lon,state.day);
+      pts.push([clock,poaIrradiance(q,t)[field]]);
+    }
+    return pts;
+  };
+  const cur=series(p,"poa"),ghi=series(p,"ghi");
+  const opt=series(Object.assign({},p,{tilt:optDayTilt,panelAzimuth:180,
+                                       shading:false}),"poa");
+  let yMax=100;
+  cur.concat(ghi,opt).forEach(pt=>{yMax=Math.max(yMax,pt[1]);});
+  yMax=Math.ceil(yMax/200)*200;
+  const ax=axes(ctx,cv.width,cv.height,4,20,yMax,
+                "當地時鐘時刻 (h)","輻照量 (W/m²)");
+  line(ctx,ghi.map(pt=>[ax.X(pt[0]),ax.Y(pt[1])]),"#4cc3ff",2);
+  line(ctx,opt.map(pt=>[ax.X(pt[0]),ax.Y(pt[1])]),"#7ed491",2,[6,5]);
+  line(ctx,cur.map(pt=>[ax.X(pt[0]),ax.Y(pt[1])]),"#ffb52e",3);
+  ctx.strokeStyle="#cdb894";ctx.setLineDash([4,4]);ctx.beginPath();
+  ctx.moveTo(ax.X(state.clockH),ax.Y(0));
+  ctx.lineTo(ax.X(state.clockH),ax.Y(yMax));ctx.stroke();ctx.setLineDash([]);
+}
+function render(){
+  const p=params();
+  const solarH=clockToSolar(state.clockH,state.lon,state.day);
+  const sun=solarPosition(state.lat,state.day,solarH);
+  const ss=sunriseSunset(state.lat,state.day);
+  const daily=dailyIrradiation(p);
+  const annual=annualIrradiation(p);
+  const optDay=optimalTilt(Object.assign({},p,{panelAzimuth:180,
+                                               shading:false}),false);
+  const optYear=optYearCached(state.lat);
+  $("vLat").textContent=state.lat.toFixed(2)+"°"+(state.lat>=0?"N":"S");
+  $("vLon").textContent=state.lon.toFixed(2)+"°E";
+  $("vDate").textContent=fmtDate(state.day)+"（第 "+state.day+" 天）";
+  $("vTime").textContent=fmtClock(state.clockH);
+  $("vTilt").textContent=state.tilt.toFixed(1)+"°";
+  $("vPanelAz").textContent=state.panelAzimuth.toFixed(0)+"°";
+  $("vKwp").textContent=state.kwp.toFixed(1)+" kWp";
+  $("vPr").textContent=state.pr.toFixed(2);
+  $("vRowLen").textContent=state.rowL.toFixed(1)+" m";
+  $("vPitch").textContent=state.pitch.toFixed(1)+" m";
+  $("vObsH").textContent=state.obsH.toFixed(0)+" m"+(state.obsH===0?"（關閉）":"");
+  $("vObsD").textContent=state.obsD.toFixed(0)+" m";
+  $("vObsAz").textContent=state.obsAz.toFixed(0)+"°";
+  $("vObsW").textContent=state.obsW.toFixed(0)+"°";
+  $("stDecl").innerHTML=declination(state.day).toFixed(1)+' <span class="u">°</span>';
+  $("stEot").innerHTML=equationOfTime(state.day).toFixed(1)+' <span class="u">分鐘</span>';
+  $("stSunTimes").textContent=
+    fmtClock(solarToClock(ss.sunrise,state.lon,state.day))+" – "+
+    fmtClock(solarToClock(ss.sunset,state.lon,state.day));
+  $("stDayLen").innerHTML=ss.dayLength.toFixed(2)+' <span class="u">小時</span>';
+  $("stAlt").innerHTML=sun.altitude.toFixed(1)+' <span class="u">°</span>';
+  $("stAz").innerHTML=sun.azimuth.toFixed(1)+' <span class="u">°</span>';
+  $("stDailyIrr").innerHTML=daily.kwhPerM2.toFixed(2)+' <span class="u">kWh/m²</span>';
+  $("stDailyKwh").innerHTML=(daily.kwhPerM2*state.kwp*state.pr).toFixed(1)+
+    ' <span class="u">kWh</span>';
+  $("stAnnualIrr").innerHTML=annual.toFixed(0)+' <span class="u">kWh/m²</span>';
+  $("stAnnualKwh").innerHTML=(annual*state.kwp*state.pr).toFixed(0)+
+    ' <span class="u">kWh（'+(annual*state.pr).toFixed(0)+' kWh/kWp）</span>';
+  $("stOptDay").innerHTML=optDay.tilt+' <span class="u">°（'+
+    optDay.kwhPerM2.toFixed(2)+' kWh/m²）</span>';
+  $("stOptYear").innerHTML=optYear.tilt+' <span class="u">°</span>';
+  $("stShadeLoss").innerHTML=(daily.shadeLossFrac*100).toFixed(1)+' <span class="u">%</span>';
+  const winterNoon=solarPosition(state.lat,355,12);
+  const mp=minPitchNoShade(winterNoon.altitude,winterNoon.azimuth,
+                           state.tilt,state.panelAzimuth,state.rowL);
+  $("stMinPitch").innerHTML=isFinite(mp)?mp.toFixed(2)+' <span class="u">m</span>':"—";
+  const now=poaIrradiance(p,solarH);
+  $("status").textContent=sun.altitude<=0
+    ?"🌙 所選時刻太陽在地平線下（高度角 "+sun.altitude.toFixed(1)+"°）"
+    :"☀️ 目前面板輻照量 "+now.poa.toFixed(0)+" W/m²（直射 "+now.beam.toFixed(0)+
+     " + 散射/反射 "+now.diffuse.toFixed(0)+"），排間遮陰 "+
+     (now.shadeRow*100).toFixed(0)+"%，建築遮陰 "+(now.shadeObs*100).toFixed(0)+"%";
+  const mopt=monthlyOptCached(state.lat);
+  $("monthTable").querySelector("tbody").innerHTML=mopt.map((r,m)=>{
+    const cur=dailyIrradiation(Object.assign({},p,{day:REP_DAYS[m]})).kwhPerM2;
+    return "<tr><td>"+(m+1)+" 月</td><td>"+r.declination.toFixed(1)+
+      "</td><td>"+r.optTilt+"</td><td>"+r.optKwh.toFixed(2)+
+      "</td><td>"+cur.toFixed(2)+"</td></tr>";
+  }).join("");
+  drawSun(solarH);drawIrr(p,optDay.tilt);
+  document.querySelectorAll("#cityRow button").forEach(b=>
+    b.setAttribute("aria-pressed",b.dataset.city===state.city?"true":"false"));
+}
+function bind(id,key,clearCity){
+  $(id).addEventListener("input",e=>{
+    state[key]=parseFloat(e.target.value);
+    if(clearCity) state.city="";
+    render();
+  });
+}
+bind("rngLat","lat",true);bind("rngLon","lon",true);
+bind("rngDay","day");bind("rngTime","clockH");
+bind("rngTilt","tilt");bind("rngPanelAz","panelAzimuth");
+bind("rngKwp","kwp");bind("rngPr","pr");
+bind("rngRowLen","rowL");bind("rngPitch","pitch");
+bind("rngObsH","obsH");bind("rngObsD","obsD");
+bind("rngObsAz","obsAz");bind("rngObsW","obsW");
+function applyCity(name){
+  const c=CITIES[name]; if(!c) return;
+  state.city=name;state.lat=c.lat;state.lon=c.lon;
+  $("rngLat").value=c.lat;$("rngLon").value=c.lon;
+  render();
+}
+document.querySelectorAll("#cityRow button").forEach(b=>
+  b.addEventListener("click",()=>applyCity(b.dataset.city)));
+render();
+
+window.__app={CITIES,REP_DAYS,MONTH_DAYS,declination,equationOfTime,
+  clockToSolar,solarToClock,solarPosition,sunriseSunset,airMass,
+  extraterrestrial,clearSky,cosIncidence,rowShadingFraction,
+  minPitchNoShade,obstacleShadingFraction,poaIrradiance,dailyIrradiation,
+  annualIrradiation,optimalTilt,optimalAzimuth,monthlyTable,
+  state,params,applyCity,render};
+</script>
+</body>
+</html>
