@@ -1,6 +1,6 @@
 # 太陽能板方位與遮陰 Solar Shading
 
-🔗 https://kavalan-whisky.github.io/solar-shading/
+🔗 https://whiskyboss.github.io/solar-shading/
 
 太陽位置、面板傾角／朝向輻照量、最佳傾角搜尋與排間／建築物遮陰估算，含台灣城市預設。
 
